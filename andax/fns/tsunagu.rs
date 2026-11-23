@@ -14,6 +14,7 @@ type Res<T> = Result<T, Box<EvalAltResult>>;
 pub const USER_AGENT: &str = "AndaX";
 #[export_module]
 pub mod ar {
+
     type E = Box<rhai::EvalAltResult>;
 
     static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
@@ -390,34 +391,50 @@ pub mod ar {
         trace!("Got json from {repo} hosted with Forgejo:\n{v}");
         Ok(v[0]["sha"].as_str().unwrap_or("").to_owned())
     }
+
     #[rhai_fn(return_raw, global)]
     pub fn google(ctx: NativeCallContext, repo: &str) -> Res<String> {
         let mut remote = Remote::create_detached(format!("https://chromium.googlesource.com/{repo}")).ehdl(&ctx)?;
         remote.connect(git2::Direction::Fetch).ehdl(&ctx)?;
-
-        //let mut latest = Version::new(0, 0, 0);
-        let mut latest = String::new();
+    
+        let mut latest = Version::new(0, 0, 0);
+        let mut latest_s = String::new();
         let heads = remote.list().ehdl(&ctx)?;
         for head in heads {
-            if head.name().ends_with("^{}") {
-                continue;
-            }
-
-            // Let's find the version in the tag name...
+    
+        //     // Let's find the version in the tag name...
             let Some(tag_name) = head.name().strip_prefix("refs/tags/") else { continue };
+            
             let Some(version_start_index) = tag_name.find(char::is_numeric) else { continue };
             let (_, version_str) = tag_name.split_at(version_start_index);
-
-            // The last version listed is the latest version
-            latest = String::from(version_str);
+            //format for Version struct
+            let vers_string = version_str.replacen(".0","", 1);
+            let Ok(parsed_version) = Version::parse(&vers_string) else { continue };
+            
+            if parsed_version > latest {
+                latest = parsed_version;
+                latest_s = version_str.to_string();
+            }
+            // let res = latest.to_string();
+            
         }
-        Ok(latest)
+        if latest == Version::new(0, 0, 0) {
+            return Err(E::from("No valid version tags could be found."));
+        }
+        Ok(latest_s)
     }
+    
     #[rhai_fn(return_raw, global)]
     pub fn google_commit(ctx: NativeCallContext, repo: &str) -> Res<String> {
-        let req = get(ctx, &format!("https://chromium.googlesource.com/{repo}/+/HEAD?format=json"))?;
-        let commit = &req[20..60];
-        Ok(commit.to_string())
+        let mut remote = Remote::create_detached(format!("https://chromium.googlesource.com/{repo}")).ehdl(&ctx)?;
+        remote.connect(git2::Direction::Fetch).ehdl(&ctx)?;
+        let heads = remote.list().ehdl(&ctx)?;
+        for head in heads {
+            let Some(commit_num) = head.name().strip_prefix("refs/heads/") else { continue };
+            return Ok(commit_num.to_string());
+        }
+        return Err(E::from("newest commit could not be found"));
+        
     }
 
     #[rhai_fn(skip)]
