@@ -403,20 +403,41 @@ pub mod ar {
         for head in heads {
     
         //     // Let's find the version in the tag name...
+            
             let Some(tag_name) = head.name().strip_prefix("refs/tags/") else { continue };
             
             let Some(version_start_index) = tag_name.find(char::is_numeric) else { continue };
             let (_, version_str) = tag_name.split_at(version_start_index);
-            //format for Version struct
-            let vers_string = version_str.replacen(".0","", 1);
-            let Ok(parsed_version) = Version::parse(&vers_string) else { continue };
-            
-            if parsed_version > latest {
-                latest = parsed_version;
-                latest_s = version_str.to_string();
+            //adapt the tag name for Version struct
+            if version_str.matches(".").count() > 2 {
+                if version_str.find(char::is_alphabetic) != None {
+                    let vers_string = version_str.replace("_","-");
+                    let Ok(parsed_version) = Version::parse(&vers_string) else { continue };
+                    if parsed_version > latest {
+                    latest = parsed_version;
+                    latest_s = tag_name.to_string();
+                    }
+                }
+                else {
+                    let mut vers_string = version_str.replacen(".0","", 1);
+                    if vers_string.as_str() == version_str {
+                        vers_string = version_str.replacen("0.","", 1);
+                    }
+                    let Ok(parsed_version) = Version::parse(&vers_string) else { continue };
+                    if parsed_version > latest {
+                        latest = parsed_version;
+                        latest_s = tag_name.to_string();
+                    }   
+                }
             }
-            // let res = latest.to_string();
-            
+            else {
+                let vers_string = version_str.replace("_",".0-");
+                let Ok(parsed_version) = Version::parse(&vers_string) else { continue };
+                if parsed_version > latest {
+                    latest = parsed_version;
+                    latest_s = tag_name.to_string();
+                }
+            }  
         }
         if latest == Version::new(0, 0, 0) {
             return Err(E::from("No valid version tags could be found."));
@@ -428,12 +449,15 @@ pub mod ar {
     pub fn google_commit(ctx: NativeCallContext, repo: &str) -> Res<String> {
         let mut remote = Remote::create_detached(format!("https://chromium.googlesource.com/{repo}")).ehdl(&ctx)?;
         remote.connect(git2::Direction::Fetch).ehdl(&ctx)?;
+
         let heads = remote.list().ehdl(&ctx)?;
         for head in heads {
-            let Some(commit_num) = head.name().strip_prefix("refs/heads/") else { continue };
-            return Ok(commit_num.to_string());
+            if head.name() == "HEAD" {
+                return Ok(head.oid().to_string());
+            }
         }
-        return Err(E::from("newest commit could not be found"));
+
+        Err(E::from("Could not find HEAD in repository's reference advertisement list."))
         
     }
 
