@@ -1,14 +1,14 @@
 # Work around a bug in rustc 1.95.0 with GCC
 %global toolchain clang
 %global crate anda
-%global _version 0.7.8
+%global _version 0.8.17
 
 Name:           anda
 Version:        %{_version}^%{autogitversion}
 Release:        1%{?dist}
 Summary:        Andaman Build toolchain
-SourceLicense:  MIT
-License:        ((MIT OR Apache-2.0) AND Unicode-3.0) AND (0BSD OR MIT OR Apache-2.0) AND (Apache-2.0 AND ISC) AND (Apache-2.0 OR BSL-1.0) AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR MIT) AND (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND Apache-2.0 AND (BSD-2-Clause OR Apache-2.0 OR MIT) AND BSD-3-Clause AND BSL-1.0 AND CDLA-Permissive-2.0 AND ISC AND (MIT OR Apache-2.0 OR LGPL-2.1-or-later) AND (MIT OR Apache-2.0) AND (MIT OR Zlib OR Apache-2.0) AND MIT AND MPL-2.0-or-later AND MPL-2.0-only AND Unicode-3.0 AND (Unlicense OR MIT)
+SourceLicense:  AGPL-3.0-or-later
+License:        %{sourcelicense} AND ((MIT OR Apache-2.0) AND Unicode-3.0) AND (0BSD OR MIT OR Apache-2.0) AND (Apache-2.0 AND ISC) AND (Apache-2.0 OR BSL-1.0) AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR MIT) AND (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND Apache-2.0 AND (BSD-2-Clause OR Apache-2.0 OR MIT) AND BSD-3-Clause AND BSL-1.0 AND CDLA-Permissive-2.0 AND ISC AND (MIT OR Apache-2.0 OR LGPL-2.1-or-later) AND (MIT OR Apache-2.0) AND (MIT OR Zlib OR Apache-2.0) AND MIT AND MPL-2.0-or-later AND MPL-2.0-only AND Unicode-3.0 AND (Unlicense OR MIT)
 URL:            https://crates.io/crates/anda
 %global version %{_version}
 Source0:        https://github.com/FyraLabs/anda/archive/%{autogitcommit}.tar.gz
@@ -45,10 +45,9 @@ Andaman Build toolchain.
 %prep
 %autosetup -n %{crate}-%{autogitcommit} -p1
 %cargo_prep_online
-%{__cargo} fetch --locked
 
 %build
-%{cargo_build} --frozen
+%cargo_build
 %{cargo_license_online} > LICENSE.dependencies
 %{__cargo} run --release -p xtask -- manpage
 %{__cargo} run --release -p xtask -- completion

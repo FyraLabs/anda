@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tracing::{debug, instrument, trace};
 
 use crate::error::ProjectError;
@@ -38,15 +38,16 @@ impl Manifest {
 
     #[must_use]
     pub fn get_project(&self, key: &str) -> Option<&Project> {
-        self.project.get(key).map_or_else(
-            || {
-                self.project.iter().find_map(|(_k, v)| {
-                    let alias = v.alias.as_ref()?;
-                    alias.contains(&key.to_owned()).then_some(v)
-                })
-            },
-            Some,
-        )
+        self.get_project_entry(key).map(|(_, project)| project)
+    }
+
+    #[must_use]
+    pub fn get_project_entry(&self, key: &str) -> Option<(&String, &Project)> {
+        self.project.get_key_value(key).or_else(|| {
+            self.project.iter().find(|(_, project)| {
+                project.alias.as_ref().is_some_and(|alias| alias.iter().any(|a| a == key))
+            })
+        })
     }
 }
 
@@ -67,6 +68,13 @@ pub struct Project {
     pub labels: BTreeMap<String, String>,
     pub update: Option<PathBuf>,
     pub arches: Option<Vec<String>>,
+}
+
+impl Project {
+    #[must_use]
+    pub fn build_group(&self) -> Option<&str> {
+        self.labels.get("group").map(String::as_str).filter(|group| !group.is_empty())
+    }
 }
 
 /// Deserialize the value of the BTreeMap into a String even if they are some other types.
@@ -215,6 +223,22 @@ pub fn parse_filters(filters: &[String]) -> Option<Vec<Vec<(String, String)>>> {
     filters.iter().map(std::ops::Deref::deref).map(crate::parse_kv).map(Iterator::collect).collect()
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct LabelFilter {
+    pub filters: Vec<Vec<(String, String)>>,
+    pub excludes: Vec<Vec<(String, String)>>,
+}
+
+impl LabelFilter {
+    #[must_use]
+    pub fn matches(&self, labels: &BTreeMap<String, String>) -> bool {
+        let has_all =
+            |set: &Vec<(String, String)>| set.iter().all(|(k, v)| labels.get(k) == Some(v));
+        (self.filters.is_empty() || self.filters.iter().any(has_all))
+            && !self.excludes.iter().any(has_all)
+    }
+}
+
 /// Turn a string into a BTreeMap<String, String>
 pub fn parse_labels<'a, I: Iterator<Item = &'a str>>(labels: I) -> Option<Vec<(String, String)>> {
     labels.flat_map(parse_kv).collect()
@@ -247,6 +271,9 @@ pub fn to_string(config: &Manifest) -> Result<String, hcl::Error> {
     Ok(config)
 }
 
+///
+/// # Errors
+/// Returns an error when the manifest or one of its nested configurations cannot be read or parsed.
 #[instrument]
 pub fn load_from_file(path: &PathBuf) -> Result<Manifest, ProjectError> {
     debug!("Reading hcl file: {path:?}");
@@ -261,31 +288,33 @@ pub fn load_from_file(path: &PathBuf) -> Result<Manifest, ProjectError> {
     // recursively merge configs
 
     // get parent path of config file
-    let parent = if path.parent().unwrap().as_os_str().is_empty() {
+    let parent = if path.parent().unwrap_or_else(|| Path::new(".")).as_os_str().is_empty() {
         PathBuf::from(".")
     } else {
-        path.parent().unwrap().to_path_buf()
+        path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf()
     };
 
     let walk = ignore::Walk::new(parent);
 
-    let path = path.canonicalize().expect("Invalid path");
+    let path = path.canonicalize().map_err(|e| ProjectError::InvalidManifest(e.to_string()))?;
 
     for entry in walk {
         trace!("Found {entry:?}");
-        let entry = entry.unwrap();
+        let entry = entry.map_err(|e| ProjectError::InvalidManifest(e.to_string()))?;
 
         // assume entry.path() is canonicalised
         if entry.path() == path {
             continue;
         }
 
-        if entry.file_type().unwrap().is_file() && entry.path().file_name().unwrap() == "anda.hcl" {
+        if entry.file_type().is_some_and(|kind| kind.is_file())
+            && entry.path().file_name().is_some_and(|name| name == "anda.hcl")
+        {
             debug!("Loading: {entry:?}");
             let readfile = fs::read_to_string(entry.path())
                 .map_err(|e| ProjectError::InvalidManifest(e.to_string()))?;
 
-            let en = entry.path().parent().unwrap();
+            let en = entry.path().parent().unwrap_or_else(|| Path::new("."));
 
             let nested_config = prefix_config(
                 load_from_string(&readfile)?,
@@ -381,6 +410,9 @@ pub fn generate_alias(config: &mut Manifest) {
     }
 }
 
+///
+/// # Errors
+/// Returns an error when the HCL configuration cannot be parsed.
 #[instrument]
 pub fn load_from_string(config: &str) -> Result<Manifest, ProjectError> {
     trace!(config, "Dump config");
@@ -420,6 +452,7 @@ mod test_parser {
             }
             labels {
                 nightly = 1
+                group = "nvidia"
             }
         }
         "#;
@@ -433,6 +466,36 @@ mod test_parser {
         println!("{config:#?}");
 
         assert_eq!(config.project["anda"].labels.get("nightly"), Some(&"1".to_owned()));
+        assert_eq!(config.project["anda"].build_group(), Some("nvidia"));
+    }
+
+    #[test]
+    fn label_filter_ors_filters_and_lets_excludes_win() {
+        let labels = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
+        };
+        let sets = |sets: &[&str]| {
+            parse_filters(&sets.iter().map(|&s| s.to_owned()).collect::<Vec<_>>()).unwrap()
+        };
+        let filter = LabelFilter { filters: sets(&["a=1,b=2", "c=3"]), excludes: sets(&["d=4"]) };
+
+        assert!(filter.matches(&labels(&[("a", "1"), ("b", "2")])));
+        assert!(filter.matches(&labels(&[("c", "3")])));
+        assert!(!filter.matches(&labels(&[("a", "1")])));
+        assert!(!filter.matches(&labels(&[("c", "3"), ("d", "4")])));
+        assert!(LabelFilter::default().matches(&labels(&[])));
+    }
+
+    #[test]
+    fn build_group_ignores_empty_and_subrepo_labels() {
+        let with_labels = |labels: &[(&str, &str)]| Project {
+            labels: labels.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+            ..Default::default()
+        };
+
+        assert_eq!(with_labels(&[("group", "explicit")]).build_group(), Some("explicit"));
+        assert_eq!(with_labels(&[("subrepo", "fallback")]).build_group(), None);
+        assert_eq!(with_labels(&[("group", "")]).build_group(), None);
     }
 
     #[test]

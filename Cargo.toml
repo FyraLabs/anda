@@ -1,13 +1,14 @@
 # Cargo workspace
 [package]
 name = "anda"
-version = "0.7.8"
+version = "0.8.17"
 edition = "2021"
 description = "Andaman Build toolchain"
-license = "MIT"
+license = "AGPL-3.0-or-later"
 repository = "https://github.com/FyraLabs/anda"
 readme = "README.md"
 keywords = ["build", "toolchain", "rpm", "flatpak", "oci"]
+categories = ["development-tools"]
 exclude = [
     "anda-build",
     "anda-config",
@@ -19,6 +20,7 @@ exclude = [
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
+base64 = "0.23.1"
 clap = { workspace = true }
 clap_complete = { workspace = true }
 tracing = { workspace = true }
@@ -28,7 +30,7 @@ color-eyre = { workspace = true }
 walkdir = "2.5.0"
 tempfile = "3.27.0"
 anda-config = { workspace = true }
-andax = { path = "./andax", version = "0.7.8" }
+andax = { path = "./andax", version = "0.8.14" }
 flatpak = "0.18.1"
 clap-verbosity-flag = "3.0.4"
 tokio = { version = "1.52.3", features = [
@@ -59,29 +61,28 @@ workspace = true
 members = ["anda-config", "xtask", "andax"]
 
 [workspace.dependencies]
-anda-config = { path = "./anda-config", version = "0.7.8" }
-serde = { version = "1.0", default-features = false, features = ["derive"] }
+anda-config = { path = "./anda-config", version = "0.8.14" }
+serde = { version = "1.0.229", default-features = false, features = ["derive"] }
 lazy_static = "1.5"
 regex = "1.13.0"
-serde_json = "1.0"
+serde_json = "1.0.154"
 color-eyre = "0.6.5"
 tracing = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["now"] }
 ignore = "0.4.28"
 clap_complete = "4"
 clap = { version = "4", features = ["derive", "env"] }
-hcl-rs = "0.19.7"
+hcl-rs = "0.20.0"
 git2 = { version = "0.21.0", features = ["https"] }
 
 [workspace.lints.clippy]
-cargo = { level = "warn", priority = -1 }
 complexity = { level = "warn", priority = -1 }
 nursery = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 suspicious = { level = "warn", priority = -1 }
 
-disallowed-macros = "deny"
-excessive-nesting = "warn"
+disallowed_macros = "deny"
+excessive_nesting = "warn"
 
 arithmetic_side_effects = "warn"
 assertions_on_result_states = "warn"
@@ -94,11 +95,9 @@ format_push_string = "warn"
 get_unwrap = "warn"
 if_then_some_else_none = "warn"
 impl_trait_in_params = "warn"
-indexing_slicing = "warn"
 infinite_loop = "deny"
 let_underscore_must_use = "deny"
 let_underscore_untyped = "warn"
-multiple_inherent_impl = "warn"
 needless_raw_strings = "warn"
 rc_buffer = "warn"
 rc_mutex = "deny"
@@ -108,7 +107,7 @@ rest_pat_in_fully_bound_structs = "warn"
 semicolon_outside_block = "warn"
 str_to_string = "warn"
 string_lit_chars_any = "warn"
-string_to_string = "warn"
+
 tests_outside_test_module = "warn"
 todo = "warn"
 try_err = "warn"
@@ -116,5 +115,5 @@ undocumented_unsafe_blocks = "deny"
 unimplemented = "warn"
 unneeded_field_pattern = "warn"
 unwrap_in_result = "warn"
-
-equatable_if_let = "allow"
+missing_errors_doc = "allow"
+needless_for_each = "allow"

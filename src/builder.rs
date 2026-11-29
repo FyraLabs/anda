@@ -6,7 +6,7 @@ use crate::{
     oci::{build_oci, OCIBackend},
     rpm_spec::{RPMBuilder, RPMExtraOptions, RPMOptions},
 };
-use anda_config::{Docker, Flatpak, Project};
+use anda_config::{Docker, Flatpak, LabelFilter, Project};
 use color_eyre::{eyre::eyre, eyre::Context, Result};
 use itertools::Itertools;
 use std::path::{Path, PathBuf};
@@ -27,11 +27,7 @@ pub async fn build_rpm(
         let repo_path = repo_path.canonicalize()?;
 
         let repo_path = format!("file://{}", repo_path.display());
-        if opts.extra_repos.is_none() {
-            opts.extra_repos = Some(vec![repo_path]);
-        } else {
-            opts.extra_repos.as_mut().unwrap().push(repo_path);
-        }
+        opts.extra_repos.get_or_insert_default().push(repo_path);
     } else {
         debug!("No repodata found, skipping");
     }
@@ -39,11 +35,7 @@ pub async fn build_rpm(
     opts.set_target(rpmb_opts.rpm_target.clone());
 
     for repo in &rpmb_opts.extra_repos {
-        if opts.extra_repos.is_none() {
-            opts.extra_repos = Some(vec![repo.clone()]);
-        } else {
-            opts.extra_repos.as_mut().unwrap().push(repo.clone());
-        }
+        opts.extra_repos.get_or_insert_default().push(repo.clone());
     }
 
     for rpmmacro in &rpmb_opts.rpm_macro {
@@ -69,11 +61,23 @@ pub async fn build_rpm(
 
         // limit to 16 chars
 
-        opts.def_macro("autogitversion", autogitversion);
+        if opts.macros.contains_key("autogitversion") {
+            trace!("Not redefining autogitversion");
+        } else {
+            opts.def_macro("autogitversion", autogitversion);
+        }
 
-        opts.def_macro("autogitcommit", &commit_id.unwrap_or_else(|| "unknown".into()));
+        if opts.macros.contains_key("autogitcommit") {
+            trace!("Not redefining autogitcommit");
+        } else {
+            opts.def_macro("autogitcommit", &commit_id.unwrap_or_else(|| "unknown".into()));
+        }
 
-        opts.def_macro("autogitdate", &date);
+        if opts.macros.contains_key("autogitdate") {
+            trace!("Not redefining autogitdate");
+        } else {
+            opts.def_macro("autogitdate", &date);
+        }
     };
 
     trace!("Building RPMs with {opts:?}");
@@ -157,15 +161,23 @@ pub async fn build_rpm_call(
     artifact_store: &mut Artifacts,
     rpmb_opts: &RpmOpts,
 ) -> Result<()> {
-    // run pre-build script
+    // Run the RPM pre-build script with the same spec object exposed to update
+    // scripts. Changes must be written before the SRPM is generated.
     if let Some(pre_script) = &rpmbuild.pre_script {
         if pre_script.extension().unwrap_or_default() == "rhai" {
+            let mut rpm = andax::RPMSpec::new(
+                rpmbuild.spec.to_string_lossy().into_owned(),
+                pre_script,
+                &rpmbuild.spec,
+            );
             script!(
                 rpmbuild.spec.as_os_str().to_str().unwrap_or(""),
                 pre_script,
                 opts,
-                rpm_builder
+                rpm_builder,
+                rpm
             );
+            rpm.write()?;
         } else {
             cmd!(? "sh" "-c" {{ pre_script.display() }})?;
         }
@@ -173,15 +185,21 @@ pub async fn build_rpm_call(
 
     let art = build_rpm(&mut opts, &rpmbuild.spec, rpm_builder, &cli.target_dir, rpmb_opts).await?;
 
-    // `opts` is consumed in build_rpm()/build()
     if let Some(post_script) = &rpmbuild.post_script {
         if post_script.extension().unwrap_or_default() == "rhai" {
+            let mut rpm = andax::RPMSpec::new(
+                rpmbuild.spec.to_string_lossy().into_owned(),
+                post_script,
+                &rpmbuild.spec,
+            );
             script!(
                 rpmbuild.spec.as_os_str().to_str().unwrap_or(""),
                 post_script,
                 opts,
-                rpm_builder
+                rpm_builder,
+                rpm
             );
+            rpm.write()?;
         } else {
             cmd!(? "sh" "-c" {{ post_script.display() }})?;
         }
@@ -272,7 +290,17 @@ pub async fn build_project(
 
     if let Some(pre_script) = &proj.pre_script {
         if pre_script.extension().unwrap_or_default() == "rhai" {
-            script!("pre_script", pre_script,);
+            if let Some(rpmbuild) = &proj.rpm {
+                let mut rpm = andax::RPMSpec::new(
+                    rpmbuild.spec.to_string_lossy().into_owned(),
+                    pre_script,
+                    &rpmbuild.spec,
+                );
+                script!("pre_script", pre_script, rpm);
+                rpm.write()?;
+            } else {
+                script!("pre_script", pre_script,);
+            }
         } else {
             cmd!(? "sh" "-c" {{ pre_script.display() }})?;
         }
@@ -320,10 +348,12 @@ pub async fn build_project(
                 }
             }
         }
+
+        rpm_opts.no_network = rbopts.no_network;
     }
     let mut arts = Artifacts::new();
 
-    _build_pkg(package, &mut proj, cli, rpm_opts, rbopts, &mut arts, fpopts).await?;
+    build_pkg(package, &mut proj, cli, rpm_opts, rbopts, &mut arts, fpopts).await?;
 
     for (path, arttype) in arts.packages {
         let type_string = match arttype {
@@ -339,7 +369,17 @@ pub async fn build_project(
 
     if let Some(post_script) = &proj.post_script {
         if post_script.extension().unwrap_or_default() == "rhai" {
-            script!("post_script", post_script,);
+            if let Some(rpmbuild) = &proj.rpm {
+                let mut rpm = andax::RPMSpec::new(
+                    rpmbuild.spec.to_string_lossy().into_owned(),
+                    post_script,
+                    &rpmbuild.spec,
+                );
+                script!("post_script", post_script, rpm);
+                rpm.write()?;
+            } else {
+                script!("post_script", post_script,);
+            }
         } else {
             cmd!(? "sh" "-c" {{ post_script.display() }})?;
         }
@@ -348,7 +388,7 @@ pub async fn build_project(
     Ok(())
 }
 
-async fn _build_pkg(
+async fn build_pkg(
     package: PackageType,
     proj: &mut Project,
     cli: &Cli,
@@ -425,50 +465,50 @@ async fn build_all(
                 .map(|p| p.to_string_lossy().to_string())
                 .collect::<Vec<String>>()
                 .as_slice(),
-            project.labels.iter().map(|(a, b)| (a.clone(), b.clone())).collect(),
+            &project.labels.iter().map(|(a, b)| (a.clone(), b.clone())).collect::<Vec<_>>(),
         )?;
     }
     Ok(())
 }
 
+pub enum BuildTarget {
+    All(LabelFilter),
+    Project(String),
+}
+
 pub async fn builder(
     cli: &Cli,
-    rpm_opts: RpmOpts,
-    all: bool,
-    project: Option<String>,
+    target: BuildTarget,
     package: PackageType,
-    flatpak_opts: FlatpakOpts,
-    oci_opts: OciOpts,
+    rpm_opts: &RpmOpts,
+    flatpak_opts: &FlatpakOpts,
+    oci_opts: &OciOpts,
 ) -> Result<()> {
-    // Parse the project manifest
-    // todo
-    // ? can we assume cli.config won't be modified?
-    let config = anda_config::load_from_file(&cli.config.clone())?;
-    trace!("all: {all}");
-    trace!("project: {project:?}");
-    trace!("package: {package:?}");
-    // export envars for CLI environment
+    let config = anda_config::load_from_file(&cli.config)?;
+    let projects: Vec<_> = match target {
+        BuildTarget::All(filter) => config
+            .project
+            .into_iter()
+            .filter(|(_, project)| filter.matches(&project.labels))
+            .collect(),
+        BuildTarget::Project(name) => {
+            let project =
+                config.get_project(&name).ok_or_else(|| eyre!("Project not found: {name}"))?;
+            vec![(name, project.clone())]
+        }
+    };
+    if projects.is_empty() {
+        return Err(eyre!("No projects matched the label filters"));
+    }
+
     std::env::set_var("ANDA_TARGET_DIR", &cli.target_dir);
     std::env::set_var("ANDA_CONFIG_PATH", &cli.config);
 
-    if all {
-        for (name, project) in config.project {
-            println!("Building project: {name}");
-            build_project(cli, project, package, &rpm_opts, &flatpak_opts, &oci_opts).await?;
-        }
-    } else {
-        // find project named project
-        if let Some(name) = project {
-            if let Some(project) = config.get_project(&name) {
-                // cannot take: get_project() returns immut ref
-                build_project(cli, project.clone(), package, &rpm_opts, &flatpak_opts, &oci_opts)
-                    .await?;
-            } else {
-                return Err(eyre!("Project not found: {name}"));
-            }
-        } else {
-            return Err(eyre!("No project specified"));
-        }
+    for (name, project) in projects {
+        println!("Building project: {name}");
+        build_project(cli, project, package, rpm_opts, flatpak_opts, oci_opts)
+            .await
+            .with_context(|| format!("Failed to build {name}"))?;
     }
     Ok(())
 }

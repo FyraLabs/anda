@@ -123,7 +123,7 @@ impl PseudoTerminal {
     }
 
     fn flag_was_true_then_set_false(flag: &AtomicBool) -> bool {
-        flag.fetch_update(
+        flag.try_update(
             std::sync::atomic::Ordering::Relaxed,
             std::sync::atomic::Ordering::Relaxed,
             |b| b.then_some(false),
@@ -189,8 +189,8 @@ impl PseudoTerminalCtl {
         };
 
         let mut winsize = Self::real_winsize();
-        winsize.ws_col -= u16::try_from(process.len()).expect("process name too long");
-        winsize.ws_col -= 3; // ` │ ` ← 3 cols
+        let process_width = u16::try_from(process.len()).unwrap_or(u16::MAX);
+        winsize.ws_col = winsize.ws_col.saturating_sub(process_width).saturating_sub(3); // ` │ ` ← 3 cols
         ret.stdout.set_winsize(winsize);
         ret.stderr.set_winsize(winsize);
 
@@ -236,9 +236,12 @@ impl PseudoTerminalCtl {
             tokio::spawn(async move {
                 let res = tokio::select! {
                     _ = tokio::signal::ctrl_c() => {
-                        tracing::info!("Received ctrl-c, sending sigint to child process");
+                        let Some(id) = out.id() else { return Err(eyre!("Received ctrl-c, exiting")); };
+                        tracing::info!("Received ctrl-c, sending sigkill to child process");
                         #[allow(clippy::cast_possible_wrap)]
-                        signal::kill(nix::unistd::Pid::from_raw(out.id().unwrap() as i32), signal::Signal::SIGINT).unwrap();
+                        if let Err(e) = signal::kill(nix::unistd::Pid::from_raw(id as i32), signal::Signal::SIGKILL) {
+                            tracing::error!(?e, "cannot kill pt child");
+                        }
                         Err(eyre!("Received ctrl-c, exiting"))
                     }
                     w = out.wait() => {
