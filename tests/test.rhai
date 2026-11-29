@@ -36,6 +36,9 @@ print(ansible_galaxy("a10", "acos_axapi"));
 // print(forgejo_tag("forgejo.ellis.link", "continuwuation/continuwuity"));
 // print(forgejo_commit("forgejo.ellis.link", "continuwuation/continuwuity"));
 
+// print(google("chromium/src"));
+// print(google_commit("chromium/src"));
+
 let obj = #{
     "a": 1,
     "b": 2 ,
