@@ -2121,6 +2121,7 @@ pub mod ar {
         }
 
         Err(E::from("Could not find HEAD in repository's reference advertisement list."))
+    }
         
     /// All tags of an OCI image, e.g. `oci_tags("ghcr.io/org/name")`.
     #[rhai_fn(return_raw, global)]
@@ -2182,6 +2183,8 @@ pub mod ar {
         Ok(tags.into_iter().map(rhai::Dynamic::from).collect())
     }
 
+
+
     #[rhai_fn(skip)]
     pub fn internal_env(key: &str) -> Res<String> {
         trace!("env(`{key}`) = {:?}", std::env::var(key));
@@ -2239,6 +2242,7 @@ impl Req {
         self.redirects = i;
     }
 }
+
 
 #[cfg(test)]
 mod tests {
