@@ -1297,7 +1297,6 @@ mod oci {
 
 #[export_module]
 pub mod ar {
-
     type E = Box<rhai::EvalAltResult>;
 
     static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
