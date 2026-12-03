@@ -43,6 +43,8 @@ print(env("PATH"));
 // print(forgejo_tag("forgejo.ellis.link", "continuwuation/continuwuity"));
 // print(forgejo_commit("forgejo.ellis.link", "continuwuation/continuwuity"));
 
+// print(google("chromium/src"));
+// print(google_commit("chromium/src"));
 // print(tangled("tangled.org/core"));
 // print(tangled_tag("tangled.org/core"));
 // print(tangled_commit("tangled.org/core"));
