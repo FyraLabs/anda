@@ -1968,7 +1968,7 @@ pub mod ar {
     pub fn gnome_extensions(ctx: NativeCallContext, uuid: &str) -> Res<String> {
         let response_value = get_json_value(
             ctx,
-            &format!("https://extensions.gnome.org/api/v1/extensions/{uuid}/versions/?format=json&page_size=100"),
+            &format!("https://extensions.gnome.org/api/v1/extensions/{uuid}/versions/?format=json&max_page_size=1000&page_size=1000"),
         )?;
         trace!("Got json from {uuid}:\n{response_value}");
 
