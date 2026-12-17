@@ -2016,11 +2016,7 @@ pub mod ar {
     }
 
     #[rhai_fn(return_raw, global)]
-    pub fn ansible_galaxy(
-        ctx: NativeCallContext,
-        namespace: &str,
-        collection: &str,
-    ) -> Res<String> {
+    pub fn ansible_galaxy(ctx: NativeCallContext, namespace: &str, collection: &str) -> Res<String> {
         let response =
             AGENT.get(&format!("https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/index/{namespace}/{collection}/versions/?limit=1&ordering=-version"))
                 .header("User-Agent", USER_AGENT)
@@ -2028,9 +2024,9 @@ pub mod ar {
                 .call()
                 .ehdl(&ctx)?;
         let response: Value = response.into_body().read_json().ehdl(&ctx)?;
-        Ok(response["data"][0]["version"].as_str().unwrap_or_default().to_owned())
+        Ok(response["data"][0]["version"].to_string())
     }
-
+   
     #[rhai_fn(return_raw, global)]
     pub fn forgejo(ctx: NativeCallContext, host: &str, repo: &str) -> Res<String> {
         let req = AGENT.get(&format!("https://{host}/api/v1/repos/{repo}/releases/latest"));
@@ -2058,6 +2054,74 @@ pub mod ar {
         Ok(v[0]["sha"].as_str().unwrap_or("").to_owned())
     }
 
+    #[rhai_fn(return_raw, global)]
+    pub fn google(ctx: NativeCallContext, repo: &str) -> Res<String> {
+        let mut remote = Remote::create_detached(format!("https://chromium.googlesource.com/{repo}")).ehdl(&ctx)?;
+        remote.connect(git2::Direction::Fetch).ehdl(&ctx)?;
+    
+        let mut latest = Version::new(0, 0, 0);
+        let mut latest_s = String::new();
+        let heads = remote.list().ehdl(&ctx)?;
+        for head in heads {
+    
+        //     // Let's find the version in the tag name...
+            
+            let Some(tag_name) = head.name().strip_prefix("refs/tags/") else { continue };
+            
+            let Some(version_start_index) = tag_name.find(char::is_numeric) else { continue };
+            let (_, version_str) = tag_name.split_at(version_start_index);
+            //adapt the tag name for Version struct
+            if version_str.matches(".").count() > 2 {
+                if version_str.find(char::is_alphabetic) != None {
+                    let vers_string = version_str.replace("_","-");
+                    let Ok(parsed_version) = Version::parse(&vers_string) else { continue };
+                    if parsed_version > latest {
+                    latest = parsed_version;
+                    latest_s = tag_name.to_string();
+                    }
+                }
+                else {
+                    let mut vers_string = version_str.replacen(".0","", 1);
+                    if vers_string.as_str() == version_str {
+                        vers_string = version_str.replacen("0.","", 1);
+                    }
+                    let Ok(parsed_version) = Version::parse(&vers_string) else { continue };
+                    if parsed_version > latest {
+                        latest = parsed_version;
+                        latest_s = tag_name.to_string();
+                    }   
+                }
+            }
+            else {
+                let vers_string = version_str.replace("_",".0-");
+                let Ok(parsed_version) = Version::parse(&vers_string) else { continue };
+                if parsed_version > latest {
+                    latest = parsed_version;
+                    latest_s = tag_name.to_string();
+                }
+            }  
+        }
+        if latest == Version::new(0, 0, 0) {
+            return Err(E::from("No valid version tags could be found."));
+        }
+        Ok(latest_s)
+    }
+    
+    #[rhai_fn(return_raw, global)]
+    pub fn google_commit(ctx: NativeCallContext, repo: &str) -> Res<String> {
+        let mut remote = Remote::create_detached(format!("https://chromium.googlesource.com/{repo}")).ehdl(&ctx)?;
+        remote.connect(git2::Direction::Fetch).ehdl(&ctx)?;
+
+        let heads = remote.list().ehdl(&ctx)?;
+        for head in heads {
+            if head.name() == "HEAD" {
+                return Ok(head.oid().to_string());
+            }
+        }
+
+        Err(E::from("Could not find HEAD in repository's reference advertisement list."))
+    }
+        
     /// All tags of an OCI image, e.g. `oci_tags("ghcr.io/org/name")`.
     #[rhai_fn(return_raw, global)]
     pub fn oci_tags(ctx: NativeCallContext, image: &str) -> Res<rhai::Array> {
@@ -2118,6 +2182,8 @@ pub mod ar {
         Ok(tags.into_iter().map(rhai::Dynamic::from).collect())
     }
 
+
+
     #[rhai_fn(skip)]
     pub fn internal_env(key: &str) -> Res<String> {
         trace!("env(`{key}`) = {:?}", std::env::var(key));
@@ -2175,6 +2241,7 @@ impl Req {
         self.redirects = i;
     }
 }
+
 
 #[cfg(test)]
 mod tests {
