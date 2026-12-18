@@ -2080,8 +2080,7 @@ pub mod ar {
         oci::digest(&AGENT, &image, tag).ehdl(&ctx)
     }
 
-    #[rhai_fn(return_raw, global)]
-    pub fn git_tags(ctx: NativeCallContext, url: &str) -> Res<rhai::Array> {
+    fn get_git_tags(ctx: NativeCallContext, url: &str) -> Res<impl Iterator<Item = String>> {
         const TAGS_PREFIX: &str = "refs/tags/";
         const RESOLVED_SUFFIX: &str = "^{}";
 
@@ -2115,7 +2114,22 @@ pub mod ar {
         }
 
         sort_git_tags(&mut tags);
-        Ok(tags.into_iter().map(rhai::Dynamic::from).collect())
+
+        Ok(tags.into_iter())
+    }
+
+    #[rhai_fn(return_raw, global)]
+    pub fn git_tags(ctx: NativeCallContext, url: &str) -> Res<rhai::Array> {
+        let tags = get_git_tags(ctx, url)?;
+
+        Ok(tags.map(rhai::Dynamic::from).collect())
+    }
+
+    #[rhai_fn(return_raw, global)]
+    pub fn git_tag(ctx: NativeCallContext, url: &str) -> Res<rhai::ImmutableString> {
+        let tags = get_git_tags(ctx, url)?;
+
+        tags.last().ok_or_else(|| E::from("No valid version tags could be found.")).map(Into::into)
     }
 
     #[rhai_fn(skip)]
