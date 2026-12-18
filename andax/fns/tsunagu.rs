@@ -2129,7 +2129,7 @@ pub mod ar {
     pub fn git_tag(ctx: NativeCallContext, url: &str) -> Res<rhai::ImmutableString> {
         let tags = get_git_tags(ctx, url)?;
 
-        tags.last().ok_or(E::from("No valid version tags could be found.")).map(|tag| tag.into())
+        tags.last().ok_or_else(|| E::from("No valid version tags could be found.")).map(Into::into)
     }
 
     #[rhai_fn(skip)]
