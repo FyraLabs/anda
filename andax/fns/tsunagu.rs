@@ -1297,8 +1297,6 @@ mod oci {
 
 #[export_module]
 pub mod ar {
-    use color_eyre::eyre::OptionExt;
-
     type E = Box<rhai::EvalAltResult>;
 
     static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
@@ -2116,7 +2114,7 @@ pub mod ar {
         }
 
         sort_git_tags(&mut tags);
-        
+
         Ok(tags.into_iter())
     }
 
@@ -2133,7 +2131,7 @@ pub mod ar {
 
         tags.last().ok_or(E::from("No valid version tags could be found.")).map(|tag| tag.into())
     }
-    
+
     #[rhai_fn(skip)]
     pub fn internal_env(key: &str) -> Res<String> {
         trace!("env(`{key}`) = {:?}", std::env::var(key));
