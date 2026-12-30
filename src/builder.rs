@@ -313,6 +313,9 @@ pub async fn build_project(
         }
         rpm_opts.no_mirror = rbopts.no_mirrors;
         rpm_opts.def_macro("_disable_source_fetch", "0");
+        if let Some(macros) = &rpmbuild.macros {
+            rpm_opts.macros_iter(macros.clone());
+        }
         rpm_opts.config_opts.push("external_buildrequires=True".to_owned());
 
         if let Some(bool) = rpmbuild.enable_scm {
